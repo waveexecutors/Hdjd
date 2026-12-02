@@ -1,10 +1,10 @@
---// Liquid Glass iOS 26 Hub (~7 KB) | FF | MMM (ASWD) | 99 Nights | MM2
+--// Liquid Glass iOS 26 Hub (~7.5 KB) | FF | MMM (ASWD) | 99 Nights | MM2
 local P, RS, UIS, L, CG, TS = game:GetService("Players"), game:GetService("RunService"), game:GetService("UserInputService"), game:GetService("Lighting"), game:GetService("CoreGui"), game:GetService("TweenService")
 local LP, VIM = P.LocalPlayer, nil
 pcall(function() VIM = game:GetService("VirtualInputManager") end)
 pcall(function() local e = (getgenv and getgenv()) or _G if type(e._HubClean) == "function" then e._HubClean() end end)
 
-local S = { Run = true, Game = "Forest99", C = {}, Cln = {}, T = {}, O = { FF_P = 1, FF_T = 24, MMM_M = 1, MMM_T = 26 } }
+local S = { Run = true, Game = "Forest99", C = {}, Cln = {}, T = {}, O = { FF_P = 1, FF_T = 24, MMM_M = 1, MMM_T = 32, MMM_S = 1 } }
 local function cn(c) if c then table.insert(S.C, c) end return c end
 local function kl(i) if i and typeof(i) == "Instance" then pcall(function() i:Destroy() end) end end
 local function ch() local c = LP and LP.Character return c, c and c:FindFirstChildOfClass("Humanoid"), c and c:FindFirstChild("HumanoidRootPart") end
@@ -20,7 +20,7 @@ local function rim(o, th, a1, a2)
 	local s = mk("UIStroke", { Color = Color3.new(1, 1, 1), Thickness = th or 1, Transparency = 0.25, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, o)
 	mk("UIGradient", { Rotation = 45, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(130, 145, 175)), Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, a1 or 0.35), NumberSequenceKeypoint.new(0.5, 0.78), NumberSequenceKeypoint.new(1, a2 or 0.55) }) }, s)
 end
-local function fill(o, c1, c2) mk("UIGradient", { Rotation = 125, Color = ColorSequence.new(c1, c2) }, o) end
+local function fill(o, c1, c2) mk("UIGradient", { Rotation = 125, ColorSequence.new(c1, c2) }, o) end
 
 local GAMES = {
 	{ "FunkyFriday", "Funky Friday", { [6447798030] = 1 }, { [2404080894] = 1 } },
@@ -33,7 +33,7 @@ local function detect()
 	for _, g in ipairs(GAMES) do if g[3][pid] or g[4][gid] then return g[1] end end
 	if pg then
 		if pg:FindFirstChild("Window") and pg.Window:FindFirstChild("Game") then return "FunkyFriday" end
-		if pg:FindFirstChild("GameGui") or pg:FindFirstChild("MMMGui") then return "MMM" end
+		if pg:FindFirstChild("ArrowGui") then return "MMM" end
 	end
 	return (workspace:FindFirstChild("Lobby") and workspace:FindFirstChild("Map")) and "MM2" or "Forest99"
 end
@@ -105,6 +105,7 @@ local function esp(t, text, col)
 end
 local function clrESP() for _, d in ipairs(workspace:GetDescendants()) do if d.Name == "_H" or d.Name == "_T" then kl(d) end end end
 
+--// 1. Funky Friday
 local FF_P = { { "DFJK", { Enum.KeyCode.D, Enum.KeyCode.F, Enum.KeyCode.J, Enum.KeyCode.K } }, { "ASWD", { Enum.KeyCode.A, Enum.KeyCode.S, Enum.KeyCode.W, Enum.KeyCode.D } }, { "Arrows", { Enum.KeyCode.Left, Enum.KeyCode.Down, Enum.KeyCode.Up, Enum.KeyCode.Right } } }
 local function loadFF()
 	local run, dn = true, {} table.insert(S.Cln, function() run = false end)
@@ -151,33 +152,66 @@ local function loadFF()
 	btn("Hit Window: " .. S.O.FF_T .. "px", function(b) local t = { 16, 24, 34 } S.O.FF_T = t[(table.find(t, S.O.FF_T) or 2) % 3 + 1] b.Text = "Hit Window: " .. S.O.FF_T .. "px" end)
 end
 
-local MMM_M = { { "4K (ASWD)", { Enum.KeyCode.A, Enum.KeyCode.S, Enum.KeyCode.W, Enum.KeyCode.D } }, { "6K", { Enum.KeyCode.S, Enum.KeyCode.D, Enum.KeyCode.F, Enum.KeyCode.J, Enum.KeyCode.K, Enum.KeyCode.L } }, { "9K", { Enum.KeyCode.A, Enum.KeyCode.S, Enum.KeyCode.D, Enum.KeyCode.F, Enum.KeyCode.Space, Enum.KeyCode.H, Enum.KeyCode.J, Enum.KeyCode.K, Enum.KeyCode.L } } }
+--// 2. Monday Morning Misery (ArrowGui -> [Left/Right].Main.Arrows & Notes[i])
+local MMM_M = {
+	{ "4K (ASWD)", { Enum.KeyCode.A, Enum.KeyCode.S, Enum.KeyCode.W, Enum.KeyCode.D } },
+	{ "6K", { Enum.KeyCode.S, Enum.KeyCode.D, Enum.KeyCode.F, Enum.KeyCode.J, Enum.KeyCode.K, Enum.KeyCode.L } },
+	{ "9K", { Enum.KeyCode.A, Enum.KeyCode.S, Enum.KeyCode.D, Enum.KeyCode.F, Enum.KeyCode.Space, Enum.KeyCode.H, Enum.KeyCode.J, Enum.KeyCode.K, Enum.KeyCode.L } },
+}
+local MMM_S = { "Auto", "Left", "Right" }
+local function sortX(p)
+	local t = {} if not p then return t end
+	for _, c in ipairs(p:GetChildren()) do if c:IsA("GuiObject") then table.insert(t, c) end end
+	table.sort(t, function(a, b) return a.AbsolutePosition.X < b.AbsolutePosition.X end)
+	return t
+end
 local function loadMMM()
 	local run, dn = true, {} table.insert(S.Cln, function() run = false end)
-	local function board(n)
-		local pg = LP:FindFirstChild("PlayerGui") if not pg then return end
-		for _, g in ipairs(pg:GetChildren()) do
-			if g:IsA("ScreenGui") and g.Enabled then
-				for _, d in ipairs(g:GetDescendants()) do
-					if d:IsA("Frame") and d.Visible and (d.Name == "Receptors" or d.Name == "Arrows" or d.Name == "PlayerArrows") then
-						local r = {} for _, c in ipairs(d:GetChildren()) do if c:IsA("GuiObject") and c.Visible then table.insert(r, c) end end
-						if #r >= n then table.sort(r, function(a, b) return a.AbsolutePosition.X < b.AbsolutePosition.X end) return r, d.Parent:FindFirstChild("Notes") or d.Parent end
+	local function getSide()
+		if S.O.MMM_S ~= 1 then return MMM_S[S.O.MMM_S] end
+		local side = "Right"
+		if getgc then
+			pcall(function()
+				for _, v in ipairs(getgc(true)) do
+					if type(v) == "table" and rawget(v, "ArrowGui") and rawget(v, "PlayerType") then
+						side = rawget(v, "PlayerType") == 1 and "Left" or "Right" break
 					end
 				end
-			end
+			end)
 		end
+		return side
+	end
+	local function getBoard()
+		local pg = LP:FindFirstChild("PlayerGui") local ag = pg and pg:FindFirstChild("ArrowGui")
+		if not ag then return end
+		local sf = ag:FindFirstChild(getSide()) local m = sf and sf:FindFirstChild("Main")
+		if not m then return end
+		return sortX(m:FindFirstChild("Arrows")), sortX(m:FindFirstChild("Notes")), sortX(m:FindFirstChild("LongNotes"))
 	end
 	task.spawn(function()
 		while run and S.Run do
 			if S.T.MMM_A then
 				pcall(function()
-					local ks = MMM_M[S.O.MMM_M][2] local recs, box = board(#ks) if not (recs and box) then return end
+					local recs, notes, longs = getBoard()
+					if not (recs and notes) or #recs == 0 then return end
+					local ks = MMM_M[S.O.MMM_M][2]
+					if #recs == 4 then
+						pcall(function()
+							local opt = getrenv and getrenv()._G and getrenv()._G.PlayerData and getrenv()._G.PlayerData.Options
+							if opt and opt.LeftKey then ks = { opt.LeftKey, opt.DownKey, opt.UpKey, opt.RightKey } end
+						end)
+					end
 					local th = S.O.MMM_T
-					for i = 1, #ks do
+					for i = 1, math.min(#recs, #notes, #ks) do
 						local rec, hit = recs[i], false
-						local rx, ry = rec.AbsolutePosition.X + rec.AbsoluteSize.X * 0.5, rec.AbsolutePosition.Y + rec.AbsoluteSize.Y * 0.5
-						for _, n in ipairs(box:GetChildren()) do
-							if n:IsA("GuiObject") and n.Visible and n ~= rec and math.abs((n.AbsolutePosition.X + n.AbsoluteSize.X * 0.5) - rx) <= 18 and math.abs((n.AbsolutePosition.Y + n.AbsoluteSize.Y * 0.5) - ry) <= th then hit = true break end
+						local rp = rec.AbsolutePosition
+						for _, n in ipairs(notes[i]:GetChildren()) do
+							if n:IsA("GuiObject") and n.Visible and (n.AbsolutePosition - rp).Magnitude <= th then hit = true break end
+						end
+						if not hit and longs[i] then
+							for _, ln in ipairs(longs[i]:GetChildren()) do
+								if ln:IsA("GuiObject") and ln.Visible and (ln.AbsolutePosition - rp).Magnitude <= th then hit = true break end
+							end
 						end
 						if hit ~= (dn[i] == true) then dn[i] = hit key(ks[i], hit) end
 					end
@@ -188,12 +222,15 @@ local function loadMMM()
 				task.wait(0.2)
 			end
 		end
+		local ks = MMM_M[S.O.MMM_M][2] for i, d in pairs(dn) do if d and ks[i] then key(ks[i], false) end end
 	end)
 	tog("MMM_A", "Autoplay Notes", function() end)
+	btn("Side: " .. MMM_S[S.O.MMM_S], function(b) S.O.MMM_S = S.O.MMM_S % 3 + 1 b.Text = "Side: " .. MMM_S[S.O.MMM_S] end)
 	btn("Key Mode: " .. MMM_M[S.O.MMM_M][1], function(b) S.O.MMM_M = S.O.MMM_M % 3 + 1 b.Text = "Key Mode: " .. MMM_M[S.O.MMM_M][1] end)
-	btn("Hit Window: " .. S.O.MMM_T .. "px", function(b) local t = { 18, 26, 36 } S.O.MMM_T = t[(table.find(t, S.O.MMM_T) or 2) % 3 + 1] b.Text = "Hit Window: " .. S.O.MMM_T .. "px" end)
+	btn("Hit Window: " .. S.O.MMM_T .. "px", function(b) local t = { 22, 32, 44 } S.O.MMM_T = t[(table.find(t, S.O.MMM_T) or 2) % 3 + 1] b.Text = "Hit Window: " .. S.O.MMM_T .. "px" end)
 end
 
+--// 3. 99 Nights in the Forest
 local function loadF99()
 	local run, og = true, { L.Brightness, L.FogEnd, L.Ambient, L.OutdoorAmbient }
 	table.insert(S.Cln, function() run = false clrESP() pcall(function() L.Brightness, L.FogEnd, L.Ambient, L.OutdoorAmbient = og[1], og[2], og[3], og[4] end) local _, h = ch() if h then h.WalkSpeed = 16 end end)
@@ -224,6 +261,8 @@ local function loadF99()
 		end
 	end)
 end
+
+--// 4. Murder Mystery 2
 
 local function loadMM2()
 	local run = true table.insert(S.Cln, function() run = false clrESP() local _, h = ch() if h then h.WalkSpeed = 16 end end)
