@@ -21,6 +21,8 @@ public class ReplayData {
         public String name;
         public String uuid;
         public boolean self;
+        public byte[] skin;
+        public String skinType = "default";
     }
 
     public static class EntityFrame {
@@ -54,6 +56,9 @@ public class ReplayData {
     public final List<Frame> frames = new ArrayList<Frame>();
     public String source = "";
     public long created;
+    public long worldTime = 6000L;
+    public int snapX, snapY, snapZ, sizeX, sizeY, sizeZ;
+    public int[] blocks;
 
     public EntityInfo info(int key) {
         for (EntityInfo i : infos) {
@@ -67,6 +72,18 @@ public class ReplayData {
         root.setInteger("format", FORMAT);
         root.setString("source", source);
         root.setLong("created", created);
+        root.setLong("worldTime", worldTime);
+        if (blocks != null) {
+            NBTTagCompound w = new NBTTagCompound();
+            w.setInteger("x", snapX);
+            w.setInteger("y", snapY);
+            w.setInteger("z", snapZ);
+            w.setInteger("sx", sizeX);
+            w.setInteger("sy", sizeY);
+            w.setInteger("sz", sizeZ);
+            w.setIntArray("b", blocks);
+            root.setTag("world", w);
+        }
 
         NBTTagList infoList = new NBTTagList();
         for (EntityInfo i : infos) {
@@ -75,6 +92,8 @@ public class ReplayData {
             c.setString("name", i.name == null ? "" : i.name);
             c.setString("uuid", i.uuid == null ? "" : i.uuid);
             c.setBoolean("self", i.self);
+            c.setString("skinType", i.skinType == null ? "default" : i.skinType);
+            if (i.skin != null) c.setByteArray("skin", i.skin);
             infoList.appendTag(c);
         }
         root.setTag("infos", infoList);
@@ -111,6 +130,18 @@ public class ReplayData {
         ReplayData d = new ReplayData();
         d.source = root.getString("source");
         d.created = root.getLong("created");
+        d.worldTime = root.hasKey("worldTime") ? root.getLong("worldTime") : 6000L;
+        if (root.hasKey("world")) {
+            NBTTagCompound w = root.getCompoundTag("world");
+            d.snapX = w.getInteger("x");
+            d.snapY = w.getInteger("y");
+            d.snapZ = w.getInteger("z");
+            d.sizeX = w.getInteger("sx");
+            d.sizeY = w.getInteger("sy");
+            d.sizeZ = w.getInteger("sz");
+            d.blocks = w.getIntArray("b");
+            if (d.blocks.length != d.sizeX * d.sizeY * d.sizeZ) d.blocks = null;
+        }
 
         NBTTagList infoList = root.getTagList("infos", 10);
         for (int i = 0; i < infoList.tagCount(); i++) {
@@ -120,6 +151,8 @@ public class ReplayData {
             info.name = c.getString("name");
             info.uuid = c.getString("uuid");
             info.self = c.getBoolean("self");
+            info.skinType = c.hasKey("skinType") ? c.getString("skinType") : "default";
+            if (c.hasKey("skin")) info.skin = c.getByteArray("skin");
             d.infos.add(info);
         }
 

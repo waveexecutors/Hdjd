@@ -4,7 +4,13 @@ import com.mojang.authlib.GameProfile;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiDownloadTerrain;
 import net.minecraft.client.gui.GuiMainMenu;
+import net.minecraft.block.Block;
+import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.multiplayer.WorldClient;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.init.Blocks;
+import net.minecraft.util.ResourceLocation;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.server.integrated.IntegratedServer;
@@ -16,14 +22,19 @@ import net.minecraft.world.WorldSettings;
 import net.minecraft.world.WorldType;
 import net.minecraft.world.storage.ISaveFormat;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
 public class ReplayPlayer {
     public static final String WORLD_FOLDER = "hitsync_replay";
-    private static final String FLAT_PRESET = "3;minecraft:bedrock,2*minecraft:dirt,minecraft:grass;1;";
+    private static final String FLAT_PRESET = "3;minecraft:bedrock;1;";
     private static final float[] SPEEDS = {0.1F, 0.25F, 0.5F, 1.0F, 2.0F, 4.0F};
 
     private static ReplayData data;
@@ -37,6 +48,12 @@ public class ReplayPlayer {
     private static int waitTicks;
     private static int cleanTicks;
     private static final Map<Integer, ReplayEntity> entities = new HashMap<Integer, ReplayEntity>();
+    private static final List<ResourceLocation> skinTextures = new ArrayList<ResourceLocation>();
+    private static final AtomicBoolean worldReady = new AtomicBoolean(false);
+
+    public static boolean isWorldReady() {
+        return worldReady.get();
+    }
 
     public static boolean isActive() {
         return active || pending;
@@ -82,7 +99,10 @@ public class ReplayPlayer {
 
         mc.thePlayer.setInvisible(true);
         mc.thePlayer.capabilities.isFlying = true;
-        mc.theWorld.setWorldTime(6000L);
+        mc.thePlayer.motionX = 0;
+        mc.thePlayer.motionY = 0;
+        mc.thePlayer.motionZ = 0;
+        mc.theWorld.setWorldTime(data.worldTime);
         if (++cleanTicks >= 40) {
             cleanTicks = 0;
             clearServerMobs(mc);
@@ -93,7 +113,7 @@ public class ReplayPlayer {
 
         int last = data.frames.size() - 1;
         boolean advancing = false;
-        if (!paused) {
+        if (!paused && worldReady.get()) {
             playhead += SPEEDS[speedIndex];
             advancing = true;
             if (playhead >= last) {
@@ -138,39 +158,93 @@ public class ReplayPlayer {
         view.prevRotationYawHead = yaw;
     }
 
-    private static void setup(Minecraft mc) {
+    private static void setup(final Minecraft mc) {
         pending = false;
-        BlockPos spawn = mc.theWorld.getSpawnPoint();
-        double baseX = spawn.getX() + 0.5D;
-        double baseZ = spawn.getZ() + 0.5D;
-        double baseY = 4.0D;
+        worldReady.set(false);
+        offX = 0;
+        offY = 0;
+        offZ = 0;
 
         ReplayData.Frame firstFrame = data.frames.get(0);
         ReplayData.EntityFrame first = firstFrame.find(ReplayData.SELF_KEY);
         if (first == null && !firstFrame.entities.isEmpty()) first = firstFrame.entities.get(0);
-        if (first != null) {
-            offX = baseX - first.x;
-            offY = baseY - first.y;
-            offZ = baseZ - first.z;
-        } else {
-            offX = baseX;
-            offY = baseY;
-            offZ = baseZ;
-        }
-
-        clearServerMobs(mc);
+        final double camX = first != null ? first.x : 0.5D;
+        final double camY = (first != null ? first.y : 64.0D) + 30.0D;
+        final double camZ = first != null ? first.z : 0.5D;
 
         mc.thePlayer.capabilities.allowFlying = true;
         mc.thePlayer.capabilities.isFlying = true;
         mc.thePlayer.sendPlayerAbilities();
-        mc.thePlayer.setPosition(baseX, baseY + 40.0D, baseZ);
+        mc.thePlayer.setPosition(camX, camY, camZ);
         mc.thePlayer.setInvisible(true);
         mc.gameSettings.thirdPersonView = 0;
+
+        final ReplayData d = data;
+        final IntegratedServer server = mc.getIntegratedServer();
+        if (server != null) {
+            server.addScheduledTask(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        WorldServer world = server.worldServerForDimension(0);
+                        for (Object o : server.getConfigurationManager().playerEntityList) {
+                            EntityPlayerMP pmp = (EntityPlayerMP) o;
+                            pmp.capabilities.allowFlying = true;
+                            pmp.capabilities.isFlying = true;
+                            pmp.playerNetServerHandler.setPlayerLocation(camX, camY, camZ, 0.0F, 0.0F);
+                        }
+                        GameRules rules = world.getGameRules();
+                        rules.setOrCreateGameRule("doMobSpawning", "false");
+                        rules.setOrCreateGameRule("doDaylightCycle", "false");
+                        rules.setOrCreateGameRule("doFireTick", "false");
+                        rules.setOrCreateGameRule("randomTickSpeed", "0");
+                        world.setWorldTime(d.worldTime);
+                        if (d.blocks != null) {
+                            IBlockState air = Blocks.air.getDefaultState();
+                            int i = 0;
+                            for (int y = 0; y < d.sizeY; y++) {
+                                for (int z = 0; z < d.sizeZ; z++) {
+                                    for (int x = 0; x < d.sizeX; x++) {
+                                        int id = d.blocks[i++];
+                                        if (id == 0) continue;
+                                        IBlockState state = Block.getStateById(id);
+                                        if (state == null || state == air) continue;
+                                        world.setBlockState(new BlockPos(d.snapX + x, d.snapY + y, d.snapZ + z), state, 2);
+                                    }
+                                }
+                            }
+                        }
+                        for (Entity e : new ArrayList<Entity>(world.loadedEntityList)) {
+                            if (!(e instanceof EntityPlayer)) e.setDead();
+                        }
+                    } catch (Exception e) {
+                        e.printStackTrace();
+                    }
+                    worldReady.set(true);
+                }
+            });
+        } else {
+            worldReady.set(true);
+        }
 
         int fakeId = -200000;
         for (ReplayData.EntityInfo info : data.infos) {
             GameProfile profile = new GameProfile(parseUuid(info.uuid), info.name == null || info.name.isEmpty() ? "Player" : info.name);
             ReplayEntity e = new ReplayEntity(mc.theWorld, profile, info.key);
+            if (info.skin != null) {
+                try {
+                    BufferedImage img = ImageIO.read(new ByteArrayInputStream(info.skin));
+                    if (img != null) {
+                        ResourceLocation loc = mc.getTextureManager().getDynamicTextureLocation("hitsync_skin_" + Math.abs(info.key), new DynamicTexture(img));
+                        skinTextures.add(loc);
+                        e.setCustomSkin(loc, info.skinType);
+                    }
+                } catch (Exception ex) {
+                    ex.printStackTrace();
+                }
+            } else if (info.skinType != null) {
+                e.setCustomSkin(null, info.skinType);
+            }
             mc.theWorld.addEntityToWorld(fakeId--, e);
             entities.put(info.key, e);
         }
@@ -196,7 +270,7 @@ public class ReplayPlayer {
                 GameRules rules = world.getGameRules();
                 rules.setOrCreateGameRule("doMobSpawning", "false");
                 rules.setOrCreateGameRule("doDaylightCycle", "false");
-                world.setWorldTime(6000L);
+                if (data != null) world.setWorldTime(data.worldTime);
                 for (Entity e : new ArrayList<Entity>(world.loadedEntityList)) {
                     if (!(e instanceof EntityPlayer)) e.setDead();
                 }
@@ -369,6 +443,12 @@ public class ReplayPlayer {
     }
 
     private static void cleanup() {
+        Minecraft mc = Minecraft.getMinecraft();
+        for (ResourceLocation loc : skinTextures) {
+            mc.getTextureManager().deleteTexture(loc);
+        }
+        skinTextures.clear();
+        worldReady.set(false);
         active = false;
         pending = false;
         paused = false;

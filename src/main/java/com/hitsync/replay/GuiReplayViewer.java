@@ -31,6 +31,9 @@ public class GuiReplayViewer extends GuiScreen {
         int barWidth = (int) ((width - 8) * (head / length));
         drawRect(4, 15, 4 + barWidth, 18, 0xFFFF5555);
 
+        if (!ReplayPlayer.isWorldReady()) {
+            drawCenteredString(fontRendererObj, "Loading recorded world...", width / 2, height / 2 - 20, 0xFFFF55);
+        }
         if (showHelp) {
             drawString(fontRendererObj, "SPACE pause  ←/→ seek 5s  ,/. frame  ↑/↓ speed  R restart  H hide  ESC exit", 4, 22, 0xAAAAAA);
         }

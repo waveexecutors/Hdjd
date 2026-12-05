@@ -1,13 +1,30 @@
 package com.hitsync.replay;
 
+import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.entity.AbstractClientPlayer;
+import net.minecraft.client.multiplayer.WorldClient;
+import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.renderer.texture.ITextureObject;
 import net.minecraft.client.entity.EntityPlayerSP;
 import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.BlockPos;
 import net.minecraft.util.ChatComponentText;
+import net.minecraft.util.MathHelper;
+import net.minecraft.util.ResourceLocation;
+import org.lwjgl.BufferUtils;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 
 import java.io.File;
+import java.nio.IntBuffer;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -15,6 +32,9 @@ import java.util.List;
 
 public class Recorder {
     private static final double RANGE = 64.0D;
+    private static final int SNAP_RADIUS = 48;
+    private static final int SNAP_DOWN = 20;
+    private static final int SNAP_UP = 28;
     private static ReplayData data;
     private static boolean recording;
 
@@ -37,6 +57,8 @@ public class Recorder {
         data.created = System.currentTimeMillis();
         ServerData sd = mc.getCurrentServerData();
         data.source = mc.isSingleplayer() ? "Singleplayer" : (sd != null ? sd.serverIP : "Multiplayer");
+        data.worldTime = mc.theWorld.getWorldTime();
+        snapshot(mc.theWorld, mc.thePlayer);
         recording = true;
         chat("§aRecording started.");
     }
@@ -81,6 +103,67 @@ public class Recorder {
 
         frame.hud = captureHud(me);
         data.frames.add(frame);
+
+        if (data.frames.size() % 10 == 1) {
+            for (ReplayData.EntityInfo info : data.infos) {
+                if (info.skin != null) continue;
+                EntityPlayer p = info.self ? me : null;
+                if (p == null) {
+                    Entity e = mc.theWorld.getEntityByID(info.key);
+                    if (e instanceof EntityPlayer) p = (EntityPlayer) e;
+                }
+                if (p instanceof AbstractClientPlayer) captureSkin(info, (AbstractClientPlayer) p);
+            }
+        }
+    }
+
+    private static void snapshot(WorldClient world, EntityPlayer me) {
+        int cx = MathHelper.floor_double(me.posX);
+        int cy = MathHelper.floor_double(me.posY);
+        int cz = MathHelper.floor_double(me.posZ);
+        int minY = Math.max(0, cy - SNAP_DOWN);
+        int maxY = Math.min(255, cy + SNAP_UP);
+        data.snapX = cx - SNAP_RADIUS;
+        data.snapY = minY;
+        data.snapZ = cz - SNAP_RADIUS;
+        data.sizeX = SNAP_RADIUS * 2 + 1;
+        data.sizeY = maxY - minY + 1;
+        data.sizeZ = SNAP_RADIUS * 2 + 1;
+        int[] blocks = new int[data.sizeX * data.sizeY * data.sizeZ];
+        int i = 0;
+        for (int y = 0; y < data.sizeY; y++) {
+            for (int z = 0; z < data.sizeZ; z++) {
+                for (int x = 0; x < data.sizeX; x++) {
+                    blocks[i++] = Block.getStateId(world.getBlockState(new BlockPos(data.snapX + x, data.snapY + y, data.snapZ + z)));
+                }
+            }
+        }
+        data.blocks = blocks;
+    }
+
+    private static void captureSkin(ReplayData.EntityInfo info, AbstractClientPlayer p) {
+        info.skinType = p.getSkinType();
+        if (!p.hasSkin()) return;
+        try {
+            ResourceLocation loc = p.getLocationSkin();
+            ITextureObject tex = Minecraft.getMinecraft().getTextureManager().getTexture(loc);
+            if (tex == null) return;
+            GlStateManager.bindTexture(tex.getGlTextureId());
+            int w = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH);
+            int h = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
+            if (w <= 0 || h <= 0 || w > 1024 || h > 1024) return;
+            IntBuffer buf = BufferUtils.createIntBuffer(w * h);
+            GL11.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, buf);
+            int[] px = new int[w * h];
+            buf.get(px);
+            BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+            img.setRGB(0, 0, w, h, px, 0, w);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            ImageIO.write(img, "png", out);
+            info.skin = out.toByteArray();
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
     }
 
     private static void ensureInfo(int key, EntityPlayer p, boolean self) {
@@ -91,6 +174,7 @@ public class Recorder {
         info.uuid = p.getUniqueID() == null ? "" : p.getUniqueID().toString();
         info.self = self;
         data.infos.add(info);
+        if (p instanceof AbstractClientPlayer) captureSkin(info, (AbstractClientPlayer) p);
     }
 
     private static ReplayData.EntityFrame capture(EntityPlayer p, int key) {
