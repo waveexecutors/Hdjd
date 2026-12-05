@@ -1,0 +1,10 @@
+[
+  {
+    "modid": "hitsyncreplay",
+    "name": "HitSync Replay",
+    "description": "Record your fights and replay them from any player's or bot's point of view with hurtcam and your HUD.",
+    "version": "1.0.0",
+    "mcversion": "1.8.9",
+    "authorList": ["waveexecutors"]
+  }
+]
